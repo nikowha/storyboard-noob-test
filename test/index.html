@@ -5,6 +5,7 @@
   <title>Private test</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
+  
   <style>
     :root { color-scheme: dark; }
     html, body { height: 100%; margin: 0; background: #16181c; color: #dcdcdc; font: 15px/1.4 system-ui, sans-serif; }
@@ -26,6 +27,7 @@
   </div>
   <script type="module">
     const STORED_KEY = 'storyboardNoobAccessKey';
+    const UPDATE_TIME_LIMIT_MILLISECONDS = 6000;
     const CONTENT_TYPES = { wasm: 'application/wasm', js: 'text/javascript', html: 'text/html' };
     const elementById = (elementId) => document.getElementById(elementId);
     const fromBase64 = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
@@ -78,20 +80,57 @@
       await import(URL.createObjectURL(new Blob([files['app.js']], { type: 'text/javascript' })));
     }
 
-    // Charge l'archive et ouvre la page avec la clé donnée.
-    async function openWith(keyBytes, meta) {
-      const response = await fetch('app.enc', { cache: 'no-cache' });
-      const bytes = await decryptArchive(keyBytes, meta, await response.arrayBuffer());
+    // Lit les réglages de chiffrement de la version à ouvrir.
+    async function loadMeta() {
+      return (await fetch('app.enc.json', { cache: 'no-cache' })).json();
+    }
+
+    // Charge l'archive et la déchiffre avec la clé donnée.
+    async function loadArchive(keyBytes) {
+      const [meta, response] = await Promise.all([loadMeta(), fetch('app.enc', { cache: 'no-cache' })]);
+      return decryptArchive(keyBytes, meta, await response.arrayBuffer());
+    }
+
+    // Ouvre la page avec la clé donnée. Deuxième essai : la version a pu changer entre les deux fichiers.
+    async function openWith(keyBytes) {
+      const bytes = await loadArchive(keyBytes).catch(() => loadArchive(keyBytes));
       await startApplication(unpackFiles(bytes));
     }
 
-    const meta = await (await fetch('app.enc.json', { cache: 'no-cache' })).json();
+    // Attend qu'une nouvelle copie hors ligne soit en service (ou abandonnée).
+    function waitForWorker(worker) {
+      return new Promise((resolve) => {
+        const checkState = () => { if (['activated', 'redundant'].includes(worker.state)) resolve(); };
+        worker.addEventListener('statechange', checkState);
+        checkState();
+      });
+    }
+
+    // Copie hors ligne : la crée à la première visite (sans attendre) ; ensuite, cherche une nouvelle version.
+    async function updateOfflineCopy() {
+      const hasOfflineCopy = Boolean(navigator.serviceWorker.controller);
+      const registration = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+      if (!hasOfflineCopy || !navigator.onLine) return;
+      await registration.update();
+      const newWorker = registration.installing ?? registration.waiting;
+      if (newWorker) await waitForWorker(newWorker);
+    }
+
+    // Réseau absent ou trop lent : ouvrir la copie déjà sur l'appareil.
+    if ('serviceWorker' in navigator && document.querySelector('link[rel="manifest"]')) {
+      elementById('message').textContent = 'Loading…';
+      const timeLimit = new Promise((resolve) => setTimeout(resolve, UPDATE_TIME_LIMIT_MILLISECONDS));
+      await Promise.race([updateOfflineCopy().catch((error) => console.info('[updateOfflineCopy]', error)), timeLimit]);
+      elementById('message').textContent = '';
+    }
+
     const storedKey = localStorage.getItem(STORED_KEY);
     let isOpened = false;
     if (storedKey) {
       elementById('message').textContent = 'Loading…';
-      try { await openWith(fromBase64(storedKey), meta); isOpened = true; }
-      catch { localStorage.removeItem(STORED_KEY); elementById('message').textContent = ''; }
+      // Échec : la clé reste mémorisée (une coupure de réseau ne doit pas redemander le code la fois suivante).
+      try { await openWith(fromBase64(storedKey)); isOpened = true; }
+      catch (error) { console.error('[openWith]', error); elementById('message').textContent = 'Could not open. Reload, or enter the code.'; }
     }
 
     if (!isOpened) elementById('lockForm').addEventListener('submit', async (submitEvent) => {
@@ -100,11 +139,12 @@
       message.textContent = 'Loading…';
       elementById('unlockButton').disabled = true;
       try {
-        const keyBytes = await deriveKeyBytes(elementById('accessCode').value.trim(), meta);
-        await openWith(keyBytes, meta);
+        const keyBytes = await deriveKeyBytes(elementById('accessCode').value.trim(), await loadMeta());
+        await openWith(keyBytes);
         localStorage.setItem(STORED_KEY, toBase64(keyBytes));
-      } catch {
-        message.textContent = 'Wrong code.';
+      } catch (error) {
+        // OperationError : déchiffrement refusé ; sinon, fichiers introuvables (réseau).
+        message.textContent = error.name === 'OperationError' ? 'Wrong code.' : 'Could not load. Check the connection.';
         elementById('unlockButton').disabled = false;
       }
     });
