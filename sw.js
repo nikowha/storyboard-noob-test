@@ -7,12 +7,12 @@
 
 /** Préfixe propre à l'app : les caches sont partagés avec les autres apps du même domaine (ne pas y toucher). */
 const CACHE_PREFIX = 'storyboard-noob-offline-';
-const CACHE_NAME = `${CACHE_PREFIX}${'e1a1ca430e2af57f'}`;
+const CACHE_NAME = `${CACHE_PREFIX}${'8239cc38caf47025'}`;
 /** Chemin du fichier (depuis le dossier de l'app) → empreinte SHA-256 en hexadécimal. */
 const OFFLINE_FILES = {
   "index.html": "45e5a4e70a0f16dcadeb283cdfad44036ef4f23ec6f46249606bc872f717c575",
-  "app.enc": "a1eb7293a038ad4917d6bd881f43b199201304def695664f8bd1c11693074807",
-  "app.enc.json": "ebe458afb88b9c099f137621eb7c98071a49577c0a67fd2effda8ce8c94d3b08",
+  "app.enc": "66cf45959b7aba9ca5821dc5512d9d915761006f29cb605e7a77d980eabb37ad",
+  "app.enc.json": "7d03778f77a5828c21c8956617f4e4e03119d5c1d47c7c8ac88a2f2b1c3b8456",
   "manifest.webmanifest": "cb7a13952a0eefeb4b7a3b17bf37905119f161fee2e76b86eec1a22686a73d0f",
   "icons/icon-180.png": "45a60c374101e1ae27e1c1483401b7cf8ce7b60931f9a4b34a16f9bbaa2bde1d",
   "icons/icon-192.png": "f83657557f83f1609e395f6ae697efa15db5de147f8874fec95026af56eb9bbe",
